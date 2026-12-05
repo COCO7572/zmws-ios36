@@ -138,6 +138,8 @@ PY
 say "[5/6] 适配新 SDK"
 # 引擎源码级修补：AssetsManager 里的 system() 在 iOS SDK 不可用
 python3 "$ROOT/scripts/patch_engine.py" "$XCX" || { echo "FAIL: patch_engine"; exit 1; }
+# 原生探针：AppController 全步骤写盘 + 屏幕日志面板 + 崩溃信号捕获（排查 iOS 26 黑屏/闪退）
+python3 "$ROOT/scripts/patch_native_probe.py" "$PROJ" || { echo "FAIL: patch_native_probe"; exit 1; }
 STUB="$ROOT/scripts/stub/UIWebViewImpl-ios.mm"
 if [ -f "$STUB" ]; then
   for f in $(find "$XCX/cocos" -name "UIWebViewImpl-ios.mm" 2>/dev/null); do cp -v "$STUB" "$f"; done
