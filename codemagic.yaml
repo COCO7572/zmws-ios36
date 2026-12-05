@@ -1,0 +1,23 @@
+workflows:
+  ios-engine-shell:
+    name: cocos2d-js 3.6 iOS shell
+    instance_type: mac_mini_m2
+    max_build_duration: 180
+    environment:
+      xcode: latest
+      vars:
+        SKIP_BUILD: "0"
+    scripts:
+      - name: Toolchain
+        script: |
+          xcodebuild -version
+          sw_vers
+          df -h /
+      - name: Build unsigned ipa
+        script: |
+          set -o pipefail
+          bash scripts/build.sh 2>&1 | tee /tmp/ci.log
+    artifacts:
+      - out/*.ipa
+      - /tmp/ci.log
+      - /tmp/build.log
