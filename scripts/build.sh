@@ -84,6 +84,14 @@ say "[3b/6] 合并预编译库到 external"
 mkdir -p "$XCX/external"
 cp -R "$DSR"/* "$XCX/external/" 2>/dev/null || true
 rm -rf "$XCX/external/fbx-conv"
+# spidermonkey 在 js-bindings/external 下，而引擎工程按 external/spidermonkey 引用，必须并进去
+if [ -d "$PROJ/frameworks/js-bindings/external/spidermonkey" ]; then
+  mkdir -p "$XCX/external/spidermonkey"
+  cp -R "$PROJ/frameworks/js-bindings/external/spidermonkey/." "$XCX/external/spidermonkey/"
+  echo "  merged spidermonkey -> cocos2d-x/external/spidermonkey"
+  ls "$XCX/external/spidermonkey" | head
+  echo "  ios libjs_static:"; find "$XCX/external/spidermonkey" -name "libjs_static.a" | head -3
+fi
 echo "--- external 顶层 ---"; ls "$XCX/external" | head -40
 echo "--- external 里 ios .a 数量 ---"; find "$XCX/external" -name "*.a" | grep -i "/ios/" | wc -l
 echo "--- libjs_static ---"; find "$XCX/external" -name "libjs_static.a" | head
@@ -92,7 +100,11 @@ echo "--- libjs_static ---"; find "$XCX/external" -name "libjs_static.a" | head
 LIBDIR="$XCX/cocos2dx/platform/third_party/ios/libraries"
 mkdir -p "$LIBDIR"
 for lib in libcurl libpng libjpeg libtiff libwebp libfreetype libwebsockets libchipmunk libz; do
-  src=$(find "$XCX/external" -name "$lib.a" | head -1)
+  src=$(find "$XCX/external" -path "*prebuilt/ios*" -name "$lib.a" | head -1)
+  if [ -z "$src" ]; then
+    src=$(find "$XCX/external" -name "$lib.a" \
+      | grep -vE "/(android|win32|linux|mac|winrt|wp_8|x86)" | head -1)
+  fi
   if [ -n "$src" ]; then cp "$src" "$LIBDIR/" && echo "  backfill $lib.a <- $src"
   else echo "  (skip) $lib.a 未在 external 找到"; fi
 done
@@ -131,6 +143,32 @@ except Exception as e:
     print('  ERR',p,e)
 PY
 done
+
+say "[3d/6] pbxproj 引用完整性 + arm64 切片校验"
+python3 "$ROOT/scripts/check_refs.py" \
+  "$PROJ/frameworks/runtime-src/proj.ios_mac/HelloJavascript.xcodeproj/project.pbxproj" "$PROJ" || true
+python3 "$ROOT/scripts/check_refs.py" \
+  "$PROJ/frameworks/js-bindings/bindings/proj.ios_mac/cocos2d_js_bindings.xcodeproj/project.pbxproj" "$PROJ" || true
+python3 "$ROOT/scripts/check_refs.py" \
+  "$XCX/build/cocos2d_libs.xcodeproj/project.pbxproj" "$XCX" || true
+echo "--- LIBDIR 里每个 .a 是否含 arm64 ---"
+python3 - "$LIBDIR" <<'PY'
+import os,struct,sys
+d=sys.argv[1]
+for f in sorted(os.listdir(d)):
+    if not f.endswith('.a'): continue
+    p=os.path.join(d,f)
+    b=open(p,'rb').read(8+20*8)
+    m=struct.unpack('>I',b[:4])[0]
+    arch=[]
+    if m in (0xcafebabe,0xbebafeca):
+        n=struct.unpack('>I',b[4:8])[0]
+        for i in range(n):
+            ct=struct.unpack('>i',b[8+i*20:12+i*20])[0]
+            arch.append({7:'i386',12:'armv7',0x0100000c:'arm64',0x01000007:'x86_64'}.get(ct,hex(ct)))
+    ok='arm64' in arch
+    print('  %-18s %-45s %s' % (f, ','.join(arch), 'OK' if ok else 'NO-ARM64'))
+PY
 
 # ---------------- 4. 打补丁 ----------------
 say "[4/6] 适配新 SDK"
