@@ -148,9 +148,10 @@ for PBX in "$PROJ/frameworks/runtime-src/proj.ios_mac/HelloJavascript.xcodeproj/
            "$XCX/build/cocos2d_libs.xcodeproj/project.pbxproj" ; do
   [ -f "$PBX" ] || continue
   python3 - "$PBX" <<'PY'
-import re,sys
+import os,re,sys
 p=sys.argv[1]; s=open(p,encoding='utf-8',errors='replace').read(); o=s
-s=re.sub(r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;','IPHONEOS_DEPLOYMENT_TARGET = 12.0;',s)
+DEP=os.environ.get('IOS_MIN','12.0')
+s=re.sub(r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;','IPHONEOS_DEPLOYMENT_TARGET = %s;'%DEP,s)
 s=re.sub(r'ENABLE_BITCODE = YES;','ENABLE_BITCODE = NO;',s)
 s=re.sub(r'VALID_ARCHS = [^;]+;','VALID_ARCHS = arm64;',s)
 s=re.sub(r'ARCHS = [^;]+;','ARCHS = arm64;',s)
