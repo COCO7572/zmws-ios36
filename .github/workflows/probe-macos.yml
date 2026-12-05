@@ -1,0 +1,17 @@
+name: probe-macos
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - name: Probe
+        run: |
+          date -u
+          uname -a
+          sw_vers
+          xcodebuild -version
+          df -h / | tail -1
