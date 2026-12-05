@@ -84,6 +84,14 @@ echo "  合并前 external ios .a: $(find "$XCX/external" -path '*prebuilt/ios*'
 cp -R "$DSR"/* "$XCX/external/" 2>/dev/null || true
 rm -rf "$XCX/external/fbx-conv"
 echo "  合并后 external ios .a: $(find "$XCX/external" -path '*prebuilt/ios*' -name '*.a' 2>/dev/null | wc -l)"
+# spidermonkey 的 iOS 预编译库只存在于 js-bindings/external 下，引擎按 external/spidermonkey 引用
+JSEXT="$PROJ/frameworks/js-bindings/external/spidermonkey"
+if [ -d "$JSEXT" ]; then
+  mkdir -p "$XCX/external/spidermonkey"
+  cp -R "$JSEXT/." "$XCX/external/spidermonkey/"
+  echo "  merged js-bindings/external/spidermonkey -> cocos2d-x/external/spidermonkey"
+  echo "  其中 ios prebuilt: $(find "$XCX/external/spidermonkey" -path '*prebuilt/ios*' -name '*.a' 2>/dev/null | wc -l)"
+fi
 echo "--- spidermonkey ios prebuilt ---"
 find "$XCX/external/spidermonkey" -path "*prebuilt/ios*" -name "*.a" 2>/dev/null | head -3 || true
 
