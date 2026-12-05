@@ -1,0 +1,29 @@
+name: netprobe
+on:
+  workflow_dispatch:
+
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Probe sources from GitHub runner network
+        run: |
+          echo "runner: $(uname -a)"
+          probe() {
+            local name="$1" url="$2"
+            echo "===== $name"
+            echo "url=$url"
+            curl -sL --max-time 90 -r 0-10485759 -o /tmp/s.bin \
+              -w "code=%{http_code} got=%{size_download} bps=%{speed_download}\n" "$url" || echo "  FAILED rc=$?"
+          }
+          probe "cdn-https" "https://cdn.cocos2d-x.org/cocos2d-js-v3.6.zip"
+          probe "cdn-http"  "http://cdn.cocos2d-x.org/cocos2d-js-v3.6.zip"
+          probe "gh-js-tag" "https://github.com/cocos2d/cocos2d-js/archive/refs/tags/Cocos2d-JS-v3.6.zip"
+          probe "gh-x36"    "https://github.com/cocos2d/cocos2d-x/archive/refs/tags/cocos2d-x-3.6.zip"
+          probe "gh-deps"   "https://github.com/cocos2d/cocos2d-x-3rd-party-libs-bin/archive/v3-deps-47.zip"
+          echo "===== full head check"
+          for u in "https://cdn.cocos2d-x.org/cocos2d-js-v3.6.zip" "https://github.com/cocos2d/cocos2d-x-3rd-party-libs-bin/archive/v3-deps-47.zip"; do
+            echo "--- $u"
+            curl -sIL --max-time 40 "$u" | grep -iE "^HTTP|content-length|content-type" | tail -4
+          done
