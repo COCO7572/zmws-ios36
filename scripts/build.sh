@@ -42,6 +42,27 @@ get "https://github.com/cocos2d/cocos2d-x/archive/refs/tags/cocos2d-x-3.6.zip" "
 say "[1c/6] 取第三方预编译库 v3-deps-47"
 get "https://github.com/cocos2d/cocos2d-x-3rd-party-libs-bin/archive/v3-deps-47.zip" "$W/d47.zip" 40000000 || { echo "FAIL: deps 源"; exit 1; }
 
+say "[1d/6] 取 plugin-x（js-bindings 的 pluginx 绑定源码，cocos2d-x 里是空子模块）"
+PXOK=0
+for U in \
+  "https://github.com/cocos2d-x/plugin-x/archive/refs/tags/v3.6.zip" \
+  "https://github.com/cocos2d-x/plugin-x/archive/refs/heads/master.zip" \
+  "https://github.com/cocos2d/plugin-x/archive/refs/heads/master.zip" ; do
+  echo "  try $U"
+  curl -sL --max-time 300 -o "$W/px.zip" "$U" || { echo "  curl rc=$?"; continue; }
+  SZ=$(wc -c <"$W/px.zip"); echo "  got $SZ"
+  if [ "$SZ" -gt 30000 ]; then
+    unzip -q -o "$W/px.zip" -d "$W/ex/px" 2>/dev/null && PXOK=1 && break
+  fi
+done
+if [ "$PXOK" = "1" ]; then
+  PXR=$(find "$W/ex/px" -maxdepth 1 -mindepth 1 -type d | head -1)
+  echo "PXR=$PXR"; ls "$PXR" | head -20
+  echo "--- pluginx 关键文件 ---"; ls "$PXR/jsbindings/auto" 2>/dev/null | head -5
+else
+  echo "  WARN: plugin-x 取不到"
+fi
+
 # ---------------- 2. 解包 ----------------
 say "[2/6] 解包"
 rm -rf "$W/ex"; mkdir -p "$W/ex"
@@ -109,6 +130,14 @@ for lib in libcurl libpng libjpeg libtiff libwebp libfreetype libwebsockets libc
   else echo "  (skip) $lib.a 未在 external 找到"; fi
 done
 echo "--- LIBDIR 内容 ---"; ls "$LIBDIR" 2>/dev/null | head -20
+
+# plugin-x 合入引擎的 plugin 目录（空子模块位置）
+if [ "${PXOK:-0}" = "1" ] && [ -n "${PXR:-}" ]; then
+  mkdir -p "$XCX/plugin"
+  cp -R "$PXR/." "$XCX/plugin/" 2>/dev/null || true
+  echo "--- 合入后 plugin 目录 ---"; ls "$XCX/plugin" | head -15
+  echo "--- pluginx 绑定文件 ---"; ls "$XCX/plugin/jsbindings/auto" 2>/dev/null | head -5
+fi
 
 say "[3c/6] 关键文件自检"
 for f in \
