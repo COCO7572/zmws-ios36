@@ -5,10 +5,11 @@ on:
 
 jobs:
   build:
-    # macos-15 (arm64) 池当前被抢空，12 次探测全部 cancelled；
-    # macos-15-intel 实测可用：macOS 15.7.9 + Xcode 16.4，可交叉编译 arm64
-    runs-on: macos-15-intel
+    # macos-26 (Apple Silicon, Xcode 26.x)：arm64 原生编译，速度快
+    runs-on: macos-26
     timeout-minutes: 240
+    env:
+      IOS_MIN: "15.0"
     steps:
       - uses: actions/checkout@v4
 
