@@ -133,6 +133,16 @@ PY
 done
 
 # ---------------- 5. 构建 ----------------
+if [ "${SKIP_BUILD:-0}" = "1" ]; then
+  say "[5/7] SKIP_BUILD=1：跳过 xcodebuild，仅验证下载/解包/组装/打补丁"
+  echo "--- 组装结果快照 ---"
+  find "$PROJ/frameworks/js-bindings/cocos2d-x" -maxdepth 1 | head -20
+  echo "--- iOS 静态库清点 ---"
+  find "$XCX" -name "*.a" | wc -l
+  find "$XCX" -name "*.a" -path "*ios*" | head -15
+  echo "SKIP_BUILD DONE"
+  exit 0
+fi
 say "[5/7] xcodebuild"
 cd "$PROJ/frameworks/runtime-src/proj.ios_mac"
 xcodebuild -list -project HelloJavascript.xcodeproj 2>&1 | head -30 || true
