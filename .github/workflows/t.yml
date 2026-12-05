@@ -1,0 +1,14 @@
+name: t
+on:
+  workflow_dispatch:
+jobs:
+  u:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "ubuntu ok"; uname -a
+  m:
+    runs-on: macos-13
+    timeout-minutes: 5
+    steps:
+      - run: echo "mac13 ok"; sw_vers; xcodebuild -version
