@@ -1,0 +1,36 @@
+name: build-cocosjs36
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-13
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          ls /Applications | grep -i xcode || true
+          xcodebuild -version
+          sw_vers
+
+      - name: Build
+        run: bash scripts/build.sh 2>&1 | tee /tmp/ci.log; echo "EXIT=$?"
+
+      - name: Upload ipa
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell36-ipa
+          path: out/
+          if-no-files-found: warn
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: /tmp/ci.log
+          if-no-files-found: warn
