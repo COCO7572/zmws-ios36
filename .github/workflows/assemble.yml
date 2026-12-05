@@ -1,0 +1,19 @@
+name: assemble
+on:
+  workflow_dispatch:
+
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble only (no xcodebuild)
+        run: SKIP_BUILD=1 bash scripts/build.sh 2>&1 | tee ci_assemble.log; echo "EXIT=$?"
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: assemble-log
+          path: ci_assemble.log
+          if-no-files-found: warn
