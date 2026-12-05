@@ -136,6 +136,8 @@ PY
 
 # ---------------- 4. 打补丁 ----------------
 say "[5/6] 适配新 SDK"
+# 引擎源码级修补：AssetsManager 里的 system() 在 iOS SDK 不可用
+python3 "$ROOT/scripts/patch_engine.py" "$XCX" || { echo "FAIL: patch_engine"; exit 1; }
 STUB="$ROOT/scripts/stub/UIWebViewImpl-ios.mm"
 if [ -f "$STUB" ]; then
   for f in $(find "$XCX/cocos" -name "UIWebViewImpl-ios.mm" 2>/dev/null); do cp -v "$STUB" "$f"; done
@@ -148,7 +150,7 @@ for PBX in "$PROJ/frameworks/runtime-src/proj.ios_mac/HelloJavascript.xcodeproj/
   python3 - "$PBX" <<'PY'
 import re,sys
 p=sys.argv[1]; s=open(p,encoding='utf-8',errors='replace').read(); o=s
-s=re.sub(r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;','IPHONEOS_DEPLOYMENT_TARGET = 11.0;',s)
+s=re.sub(r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;','IPHONEOS_DEPLOYMENT_TARGET = 12.0;',s)
 s=re.sub(r'ENABLE_BITCODE = YES;','ENABLE_BITCODE = NO;',s)
 s=re.sub(r'VALID_ARCHS = [^;]+;','VALID_ARCHS = arm64;',s)
 s=re.sub(r'ARCHS = [^;]+;','ARCHS = arm64;',s)
