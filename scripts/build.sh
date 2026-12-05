@@ -52,7 +52,13 @@ for U in \
   curl -sL --max-time 300 -o "$W/px.zip" "$U" || { echo "  curl rc=$?"; continue; }
   SZ=$(wc -c <"$W/px.zip"); echo "  got $SZ"
   if [ "$SZ" -gt 30000 ]; then
-    unzip -q -o "$W/px.zip" -d "$W/ex/px" 2>/dev/null && PXOK=1 && break
+    unzip -t "$W/px.zip" >"$W/pxtest.log" 2>&1
+    if [ $? -eq 0 ]; then
+      rm -rf "$W/ex/px"; mkdir -p "$W/ex/px"
+      unzip -q -o "$W/px.zip" -d "$W/ex/px" && PXOK=1 && break
+    else
+      echo "  zip 校验失败："; tail -5 "$W/pxtest.log"
+    fi
   fi
 done
 if [ "$PXOK" = "1" ]; then
@@ -72,6 +78,12 @@ echo "JSR=$JSR"
 echo "--- JSR 顶层 ---"; ls "$JSR"
 echo "--- frameworks 内容（关键：有没有 cocos2d-x）---"; ls -la "$JSR/frameworks"
 echo "--- js-bindings 内容 ---"; ls -la "$JSR/frameworks/js-bindings"
+echo "--- 完整包内 js-bindings/cocos2d-x（是否为完整发布版）---"
+ls "$JSR/frameworks/js-bindings/cocos2d-x" 2>/dev/null | head -25
+echo "--- 其中 plugin ---"; ls "$JSR/frameworks/js-bindings/cocos2d-x/plugin" 2>/dev/null | head -10
+echo "--- 其中 external ---"; ls "$JSR/frameworks/js-bindings/cocos2d-x/external" 2>/dev/null | head -15
+echo "--- 其中是否有 cocos2d_libs.xcodeproj ---"
+ls "$JSR/frameworks/js-bindings/cocos2d-x/build/cocos2d_libs.xcodeproj" 2>/dev/null | head -5 || echo "  NO xcodeproj"
 
 unzip -q -o "$W/x.zip" -d "$W/ex/x"
 XSR=$(find "$W/ex/x" -maxdepth 1 -mindepth 1 -type d | head -1)
