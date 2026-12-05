@@ -1,6 +1,8 @@
 #!/bin/bash
 # 组装 cocos2d-js v3.6 的 iOS 工程并编译，产出未签名 ipa
-# 两种取源：①官方完整发布包（cdn，若速度快）②GitHub archive + 第三方预编译库拼装
+#   js 部分  : cocos2d-js v3.6（templates + js-bindings）
+#   引擎本体 : cocos2d-x 3.6（官方发布包里没有，必须单独取）
+#   预编译库 : cocos2d-x-3rd-party-libs-bin v3-deps-47（含 spidermonkey/curl 等 iOS .a）
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -12,109 +14,135 @@ mkdir -p "$W" "$OUT"
 cd "$W"
 
 say(){ echo; echo "===== $* ====="; }
-get(){ # get <url> <out> <minbytes>
-  local url="$1" out="$2" min="$3"
+get(){ # get <url> <out> <minbytes> [alturl]
+  local url="$1" out="$2" min="$3" alt="${4:-}"
   if [ -s "$out" ]; then
     local sz; sz=$(wc -c <"$out"); [ "$sz" -ge "$min" ] && { echo "  cached $out ($sz)"; return 0; }
   fi
-  echo "  fetch $url"
-  curl -L --retry 3 --retry-delay 4 --max-time 1800 -o "$out" "$url" || { echo "  curl rc=$?"; return 1; }
-  local sz; sz=$(wc -c <"$out")
-  echo "  got $sz bytes"
-  [ "$sz" -ge "$min" ] || { echo "  TOO SMALL (need $min)"; rm -f "$out"; return 1; }
+  for U in "$url" ${alt:+"$alt"}; do
+    echo "  fetch $U"
+    curl -sL --retry 3 --retry-delay 4 --max-time 1800 -o "$out" "$U" || { echo "  curl rc=$? (progress bar suppressed)"; }
+    local sz; sz=$(wc -c <"$out" 2>/dev/null || echo 0)
+    echo "  got $sz bytes"
+    [ "$sz" -ge "$min" ] && return 0
+    rm -f "$out"
+  done
+  return 1
 }
 
 # ---------------- 1. 取源 ----------------
-say "[1/7] 取 cocos2d-js v3.6（优先官方 CDN 完整包）"
-FULL=$W/full.zip
-OK=1
-get "https://cdn.cocos2d-x.org/cocos2d-js-v3.6.zip" "$FULL" 300000000 || \
-get "http://cdn.cocos2d-x.org/cocos2d-js-v3.6.zip" "$FULL" 300000000 || OK=0
-echo "FULL_OK=$OK"
-if [ "$OK" = "0" ]; then
-  rm -f "$FULL"
-  say "[1b/7] 回退：GitHub archive 路线取三份"
-  get "https://github.com/cocos2d/cocos2d-js/archive/refs/tags/Cocos2d-JS-v3.6.zip" "$W/js.zip" 150000000 || \
-  get "https://gitee.com/mirrors/cocos2d-js/repository/archive/Cocos2d-JS-v3.6.zip" "$W/js.zip" 150000000 || { echo "FAIL js"; exit 1; }
-  get "https://github.com/cocos2d/cocos2d-x/archive/refs/tags/cocos2d-x-3.6.zip" "$W/x.zip" 40000000 || \
-  get "https://gitee.com/mirrors/cocos2d-x/repository/archive/cocos2d-x-3.6.zip" "$W/x.zip" 40000000 || { echo "FAIL x"; exit 1; }
-  get "https://github.com/cocos2d/cocos2d-x-3rd-party-libs-bin/archive/v3-deps-47.zip" "$W/d47.zip" 40000000 || { echo "FAIL deps"; exit 1; }
-fi
+say "[1/6] 取 cocos2d-js（含 templates + js-bindings）"
+get "https://cdn.cocos2d-x.org/cocos2d-js-v3.6.zip" "$W/js.zip" 300000000 \
+    "https://github.com/cocos2d/cocos2d-js/archive/refs/tags/Cocos2d-JS-v3.6.zip" || { echo "FAIL: js 源"; exit 1; }
+
+say "[1b/6] 取 cocos2d-x 3.6 引擎本体"
+get "https://github.com/cocos2d/cocos2d-x/archive/refs/tags/cocos2d-x-3.6.zip" "$W/x.zip" 40000000 \
+    "https://gitee.com/mirrors/cocos2d-x/repository/archive/cocos2d-x-3.6.zip" || { echo "FAIL: x 源"; exit 1; }
+
+say "[1c/6] 取第三方预编译库 v3-deps-47"
+get "https://github.com/cocos2d/cocos2d-x-3rd-party-libs-bin/archive/v3-deps-47.zip" "$W/d47.zip" 40000000 || { echo "FAIL: deps 源"; exit 1; }
 
 # ---------------- 2. 解包 ----------------
-say "[2/7] 解包"
+say "[2/6] 解包"
 rm -rf "$W/ex"; mkdir -p "$W/ex"
-if [ -s "$FULL" ]; then
-  unzip -q -o "$FULL" -d "$W/ex/full"
-  JSR=$(find "$W/ex/full" -maxdepth 2 -name "templates" -type d | head -1 | xargs dirname)
-  echo "JSR(完整包)=$JSR"; ls "$JSR"
-  XSR="$JSR/frameworks/cocos2d-x"
-  echo "XSR=$XSR"; ls "$XSR" | head
-else
-  unzip -q -o "$W/js.zip" -d "$W/ex/js"
-  JSR=$(find "$W/ex/js" -maxdepth 1 -mindepth 1 -type d | head -1)
-  echo "JSR=$JSR"
-  unzip -q -o "$W/x.zip" -d "$W/ex/x"
-  XSR=$(find "$W/ex/x" -maxdepth 1 -mindepth 1 -type d | head -1)
-  echo "XSR=$XSR"
-  unzip -q -o "$W/d47.zip" -d "$W/ex/deps"
-  DSR=$(find "$W/ex/deps" -maxdepth 1 -mindepth 1 -type d | head -1)
-  echo "DSR=$DSR"; ls "$DSR"
-fi
+unzip -q -o "$W/js.zip" -d "$W/ex/js"
+JSR=$(find "$W/ex/js" -maxdepth 2 -name "templates" -type d | head -1 | xargs dirname)
+echo "JSR=$JSR"
+echo "--- JSR 顶层 ---"; ls "$JSR"
+echo "--- frameworks 内容（关键：有没有 cocos2d-x）---"; ls -la "$JSR/frameworks"
+echo "--- js-bindings 内容 ---"; ls -la "$JSR/frameworks/js-bindings"
+
+unzip -q -o "$W/x.zip" -d "$W/ex/x"
+XSR=$(find "$W/ex/x" -maxdepth 1 -mindepth 1 -type d | head -1)
+echo "XSR=$XSR"
+echo "--- XSR 顶层 ---"; ls "$XSR"
+echo "--- XSR build 工程 ---"; ls "$XSR/build" 2>/dev/null | head
+echo "--- XSR cocos2dx/platform/third_party ---"; ls "$XSR/cocos2dx/platform/third_party" 2>/dev/null | head
+
+unzip -q -o "$W/d47.zip" -d "$W/ex/deps"
+DSR=$(find "$W/ex/deps" -maxdepth 1 -mindepth 1 -type d | head -1)
+echo "DSR=$DSR"
+echo "--- DEPS 顶层 ---"; ls "$DSR"
+echo "--- DEPS 里 .a 总数 ---"; find "$DSR" -name "*.a" | wc -l
+echo "--- DEPS 里 ios 的 .a（前 20）---"; find "$DSR" -name "*.a" | grep -i "/ios/" | head -20
+echo "--- DEPS 里 spidermonkey ---"; find "$DSR" -path "*spidermonkey*" -name "*.a" | head
+echo "--- DEPS 里 libcurl ---"; find "$DSR" -name "libcurl*" | head
 
 # ---------------- 3. 组装 ----------------
-say "[3/7] 组装工程"
+say "[3/6] 组装工程"
 rm -rf "$PROJ"
 cp -R "$JSR/templates/js-template-default" "$PROJ"
 mkdir -p "$PROJ/frameworks"
 rm -rf "$PROJ/frameworks/js-bindings"
 cp -R "$JSR/frameworks/js-bindings" "$PROJ/frameworks/js-bindings"
+# 引擎本体塞进模板期望的位置
 rm -rf "$PROJ/frameworks/js-bindings/cocos2d-x"
 cp -R "$XSR" "$PROJ/frameworks/js-bindings/cocos2d-x"
 XCX="$PROJ/frameworks/js-bindings/cocos2d-x"
 
-# 第三方预编译库（archive 路线）
-if [ ! -s "$FULL" ]; then
-  say "[3b/7] 合并第三方预编译库"
-  mkdir -p "$XCX/external"
-  cp -R "$DSR"/* "$XCX/external/" 2>/dev/null || true
-  rm -rf "$XCX/external/fbx-conv"   # 属于 tools，不是 external
-  echo "--- external 目录 ---"; ls "$XCX/external" | head -30
-  echo "--- ios 预编译库 ---"; find "$XCX/external" -name "*.a" -path "*ios*" | head -20
-  # 老模板引用的 cocos2dx/platform/third_party/ios/libraries/libcurl.a：用 external 里的 curl 补
-  LIBDIR="$XCX/cocos2dx/platform/third_party/ios/libraries"
-  mkdir -p "$LIBDIR"
-  for lib in libcurl; do
-    src=$(find "$XCX/external" -name "$lib.a" -path "*ios*" | head -1)
-    [ -n "$src" ] && cp -v "$src" "$LIBDIR/" || echo "  WARN: $lib.a not found"
-  done
-fi
+say "[3b/6] 合并预编译库到 external"
+mkdir -p "$XCX/external"
+cp -R "$DSR"/* "$XCX/external/" 2>/dev/null || true
+rm -rf "$XCX/external/fbx-conv"
+echo "--- external 顶层 ---"; ls "$XCX/external" | head -40
+echo "--- external 里 ios .a 数量 ---"; find "$XCX/external" -name "*.a" | grep -i "/ios/" | wc -l
+echo "--- libjs_static ---"; find "$XCX/external" -name "libjs_static.a" | head
 
-say "[3c/7] 关键文件自检"
-for f in "$PROJ/frameworks/js-bindings/cocos2d-x/build/cocos2d_libs.xcodeproj/project.pbxproj" \
-         "$PROJ/frameworks/js-bindings/bindings/proj.ios_mac/cocos2d_js_bindings.xcodeproj/project.pbxproj" \
-         "$PROJ/frameworks/runtime-src/proj.ios_mac/HelloJavascript.xcodeproj/project.pbxproj" \
-         "$PROJ/frameworks/js-bindings/cocos2d-x/external/spidermonkey/prebuilt/ios/libjs_static.a" ; do
+# 老模板硬编码引用 cocos2dx/platform/third_party/ios/libraries/*.a，按名字回填
+LIBDIR="$XCX/cocos2dx/platform/third_party/ios/libraries"
+mkdir -p "$LIBDIR"
+for lib in libcurl libpng libjpeg libtiff libwebp libfreetype libwebsockets libchipmunk libz; do
+  src=$(find "$XCX/external" -name "$lib.a" | head -1)
+  if [ -n "$src" ]; then cp "$src" "$LIBDIR/" && echo "  backfill $lib.a <- $src"
+  else echo "  (skip) $lib.a 未在 external 找到"; fi
+done
+echo "--- LIBDIR 内容 ---"; ls "$LIBDIR" 2>/dev/null | head -20
+
+say "[3c/6] 关键文件自检"
+for f in \
+  "$PROJ/frameworks/js-bindings/cocos2d-x/build/cocos2d_libs.xcodeproj/project.pbxproj" \
+  "$PROJ/frameworks/js-bindings/bindings/proj.ios_mac/cocos2d_js_bindings.xcodeproj/project.pbxproj" \
+  "$PROJ/frameworks/runtime-src/proj.ios_mac/HelloJavascript.xcodeproj/project.pbxproj" \
+  "$PROJ/frameworks/js-bindings/cocos2d-x/external/spidermonkey/prebuilt/ios/libjs_static.a" \
+  "$PROJ/frameworks/js-bindings/cocos2d-x/cocos2dx/platform/third_party/ios/libraries/libcurl.a" ; do
   [ -e "$f" ] && echo "  OK   $f" || echo "  MISS $f"
+done
+echo "--- 整个工程里的 .a 总数 ---"
+find "$PROJ" -name "*.a" | wc -l
+echo "--- 架构检查（fat 头）---"
+for a in $(find "$PROJ" -name "*.a" | head -8); do
+  python3 - "$a" <<'PY'
+import sys,struct
+p=sys.argv[1]
+try:
+    d=open(p,'rb').read(8)
+    m=struct.unpack('>I',d[:4])[0]
+    if m in (0xcafebabe,0xbebafeca):
+        n=struct.unpack('>I',open(p,'rb').read(8)[4:8])[0]
+        arches=[]
+        b=open(p,'rb').read(8+20*n)
+        for i in range(n):
+            ct=struct.unpack('>i',b[8+i*20:12+i*20])[0]
+            arches.append({7:'i386',12:'armv7',0x0100000c:'arm64',0x01000007:'x86_64'}.get(ct,hex(ct)))
+        print('  FAT  %-50s %s' % (p.split('/')[-1], arches))
+    else:
+        print('  THIN %-50s magic=%s' % (p.split('/')[-1], d[:4].hex()))
+except Exception as e:
+    print('  ERR',p,e)
+PY
 done
 
 # ---------------- 4. 打补丁 ----------------
-say "[4/7] 适配新 SDK"
-# 4.1 UIWebView 桩
+say "[4/6] 适配新 SDK"
 STUB="$ROOT/scripts/stub/UIWebViewImpl-ios.mm"
-for f in $(find "$XCX/cocos" -name "UIWebViewImpl-ios.mm" 2>/dev/null); do
-  cp -v "$STUB" "$f"
-done
-# UIWebView.mm 若也引用 UIWebView，一并停用（该文件是 iOS 平台别名实现）
-for f in $(find "$XCX/cocos" -name "UIWebView.mm" 2>/dev/null); do
-  echo "  stub UIWebView.mm -> $f"; cp -v "$STUB" "$f"
-done
-
-# 4.2 三个 pbxproj 统一适配
+if [ -f "$STUB" ]; then
+  for f in $(find "$XCX/cocos" -name "UIWebViewImpl-ios.mm" 2>/dev/null); do cp -v "$STUB" "$f"; done
+  for f in $(find "$XCX/cocos" -name "UIWebView.mm" 2>/dev/null); do cp -v "$STUB" "$f"; done
+fi
 for PBX in "$PROJ/frameworks/runtime-src/proj.ios_mac/HelloJavascript.xcodeproj/project.pbxproj" \
            "$PROJ/frameworks/js-bindings/bindings/proj.ios_mac/cocos2d_js_bindings.xcodeproj/project.pbxproj" \
            "$XCX/build/cocos2d_libs.xcodeproj/project.pbxproj" ; do
-  [ -f "$PBX" ] || continue
+  [ -f "$PBX" ] || { echo "  skip(no file) $PBX"; continue; }
   python3 - "$PBX" <<'PY'
 import re,sys
 p=sys.argv[1]; s=open(p,encoding='utf-8',errors='replace').read(); o=s
@@ -128,22 +156,19 @@ s=re.sub(r'CLANG_CXX_LANGUAGE_STANDARD = [^;]+;','CLANG_CXX_LANGUAGE_STANDARD = 
 s=re.sub(r'GCC_C_LANGUAGE_STANDARD = [^;]+;','GCC_C_LANGUAGE_STANDARD = "gnu99";',s)
 s=s.replace('-fembed-bitcode','')
 open(p,'w',encoding='utf-8').write(s)
-print(('patched ' if s!=o else 'noop ')+p)
+print(('  patched ' if s!=o else '  noop ')+p.split('/')[-3])
 PY
 done
 
 # ---------------- 5. 构建 ----------------
 if [ "${SKIP_BUILD:-0}" = "1" ]; then
-  say "[5/7] SKIP_BUILD=1：跳过 xcodebuild，仅验证下载/解包/组装/打补丁"
-  echo "--- 组装结果快照 ---"
-  find "$PROJ/frameworks/js-bindings/cocos2d-x" -maxdepth 1 | head -20
-  echo "--- iOS 静态库清点 ---"
-  find "$XCX" -name "*.a" | wc -l
-  find "$XCX" -name "*.a" -path "*ios*" | head -15
+  say "[5/6] SKIP_BUILD=1：跳过 xcodebuild"
+  echo "--- 工程体积 ---"; du -sh "$PROJ" 2>/dev/null
+  echo "--- 目录树（js-bindings 一级）---"; ls "$XCX"
   echo "SKIP_BUILD DONE"
   exit 0
 fi
-say "[5/7] xcodebuild"
+say "[5/6] xcodebuild"
 cd "$PROJ/frameworks/runtime-src/proj.ios_mac"
 xcodebuild -list -project HelloJavascript.xcodeproj 2>&1 | head -30 || true
 SCHEME=$(xcodebuild -list -project HelloJavascript.xcodeproj 2>/dev/null | awk '/Schemes:/{f=1;next} f&&NF{print; exit}' | xargs)
@@ -161,9 +186,9 @@ RC=${PIPESTATUS[0]}
 set -e 2>/dev/null || true
 if [ $RC -ne 0 ]; then
   say "构建失败 rc=$RC"
-  echo "--- error 汇总（去重）---"
+  echo "--- error 汇总（去重计数）---"
   grep -E "error:" "$LOG" | sed 's/^.*error: //' | sort | uniq -c | sort -rn | head -40
-  echo "--- 涉及文件 ---"
+  echo "--- 出错文件 TOP ---"
   grep -E "error:" "$LOG" | sed 's/:.*//' | sed 's|.*/||' | sort | uniq -c | sort -rn | head -25
   echo "--- 最后 60 行 ---"
   tail -60 "$LOG"
@@ -171,14 +196,13 @@ if [ $RC -ne 0 ]; then
 fi
 
 # ---------------- 6. 打包 ----------------
-say "[6/7] 打包 ipa"
+say "[6/6] 打包 ipa"
 APP=$(find /tmp/dd/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
 echo "APP=$APP"
 [ -n "$APP" ] || { echo "FAIL 无 .app"; ls /tmp/dd/Build/Products 2>/dev/null; exit 1; }
 PKG=/tmp/pkg; rm -rf "$PKG"; mkdir -p "$PKG/Payload"
 ditto "$APP" "$PKG/Payload/$(basename "$APP")"
 ( cd "$PKG" && zip -qry "$OUT/shell36.ipa" Payload )
-say "[7/7] 结果"
 ls -la "$OUT"
 BIN="$PKG/Payload/$(basename "$APP")/$(basename "$APP" .app)"
 file "$BIN" 2>/dev/null; lipo -info "$BIN" 2>/dev/null
