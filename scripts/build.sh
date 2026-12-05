@@ -180,11 +180,21 @@ SCHEME=$(xcodebuild -list -project HelloJavascript.xcodeproj 2>/dev/null | awk '
 echo "SCHEME=[$SCHEME]"
 
 set +e
+# 模板 pbxproj 未把第三方预编译库加入 Link 列表，导致 chipmunk/tiff/webp/png/jpeg 等符号 undefined。
+# 这些 .a 已回填到 LIBDIR，直接以绝对路径传给链接器（按需拉取成员）。
+LDF_EXTRA=""
+for lib in libchipmunk libtiff libwebp libpng libjpeg libcurl libfreetype libwebsockets; do
+  f="$LIBDIR/$lib.a"
+  [ -f "$f" ] && LDF_EXTRA="$LDF_EXTRA $f"
+done
+echo "LDF_EXTRA=$LDF_EXTRA"
+
 xcodebuild -project HelloJavascript.xcodeproj -scheme "$SCHEME" \
   -configuration Release -sdk iphoneos -derivedDataPath /tmp/dd \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO EXPANDED_CODE_SIGN_IDENTITY="" \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=NO ENABLE_BITCODE=NO \
   CLANG_CXX_LANGUAGE_STANDARD="gnu++11" GCC_C_LANGUAGE_STANDARD="gnu99" \
+  OTHER_LDFLAGS="\$(inherited) $LDF_EXTRA" \
   build 2>&1 | tee "$LOG"
 RC=${PIPESTATUS[0]}
 set -e 2>/dev/null || true
