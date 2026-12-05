@@ -1,0 +1,23 @@
+# Cirrus CI —— 免费 macOS（Apple Silicon）编译 cocos2d-js 3.6 空壳
+build_task:
+  macos_instance:
+    image: ghcr.io/cirruslabs/macos-sonoma-xcode:latest
+  timeout_in: 180m
+  env:
+    HOMEBREW_NO_AUTO_UPDATE: "1"
+    HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  probe_script: |
+    sw_vers
+    uname -m
+    xcodebuild -version
+    ls /Applications | grep -i xcode || true
+    python3 --version || true
+  build_script: |
+    bash scripts/build.sh 2>&1 | tee "$CIRRUS_WORKING_DIR/ci.log"
+    echo "BUILD_EXIT=$?"
+  always:
+    ci_log_artifacts:
+      path: "ci.log"
+    ipa_artifacts:
+      path: "out/**"
+      format: zip
