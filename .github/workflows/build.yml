@@ -13,6 +13,12 @@ jobs:
       - name: Select Xcode
         run: |
           ls /Applications | grep -i xcode || true
+          # cocos2d-x 3.6 与 Xcode 16.3+ 有 libc++ 模板兼容问题，优先固定 16.2/16.4
+          for V in 16.2 16.4 16.1 16.0; do
+            if [ -d "/Applications/Xcode_$V.app" ]; then
+              sudo xcode-select -s "/Applications/Xcode_$V.app" && echo "use Xcode $V" && break
+            fi
+          done
           xcodebuild -version
           sw_vers
 
